@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Solana Slots — Demo</title>
   <meta name="description" content="A lightweight, single‑file slot machine game themed for Solana. No wallet, no gambling — for fun & demos only." />
   <style>
@@ -60,6 +60,7 @@
       appearance:none; border:1px solid #2a3366; background:linear-gradient(180deg, #1b2350, #151b3c);
       color:#eafbf5; padding:12px 18px; border-radius:14px; cursor:pointer; font-weight:700; letter-spacing:.3px;
       transition:transform .06s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease; position:relative;
+      min-height: 44px; min-width: 44px; touch-action: manipulation;
     }
     .btn:hover{ transform: translateY(-1px); box-shadow:0 8px 24px rgba(20,241,149,.15); border-color:#36419a }
     .btn:active{ transform: translateY(0) scale(.99) }
@@ -68,7 +69,7 @@
     .btn.ghost{ background:transparent; border-color:#2a3366 }
 
     .bet{ display:flex; align-items:center; gap:8px; }
-    .bet input{ width:120px; appearance:none; background:linear-gradient(90deg, #1a2046, #101738); height:38px; border:1px solid #2a3366; color:var(--text); border-radius:12px; padding:0 12px; font-weight:700; }
+    .bet input{ width:120px; appearance:none; background:linear-gradient(90deg, #1a2046, #101738); height:38px; border:1px solid #2a3366; color:var(--text); border-radius:12px; padding:0 12px; font-weight:700; font-size:16px; min-height:44px; }
 
     .ticker{ margin-top:14px; color:var(--sub); font-size:13px; display:flex; gap:10px; align-items:center; white-space:nowrap; overflow:auto; }
 
@@ -98,6 +99,96 @@
 
     .hl{ color:var(--accent2); font-weight:800 }
     .mono{ font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace }
+
+    /* Prevent text selection during interaction */
+    * {
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .bet input, #clientSeed {
+      -webkit-user-select: text;
+      user-select: text;
+      font-size: 16px;
+      transform: scale(1);
+    }
+
+    /* Mobile-specific improvements */
+    @media (max-width: 768px) {
+      body {
+        padding: 12px;
+        align-items: flex-start;
+        padding-top: 20px;
+      }
+      
+      .app {
+        width: 100%;
+      }
+      
+      .header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      
+      .controls {
+        flex-direction: column;
+        gap: 16px;
+      }
+      
+      .left, .right {
+        width: 100%;
+        justify-content: space-between;
+      }
+      
+      .stat {
+        flex: 1;
+        min-width: unset;
+      }
+      
+      .btn {
+        padding: 14px 16px;
+        font-size: 14px;
+      }
+      
+      .window {
+        gap: 8px;
+        padding: 10px;
+      }
+      
+      .reel {
+        aspect-ratio: 1/1.2;
+      }
+      
+      .ticker {
+        font-size: 11px;
+      }
+      
+      .paytable {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Very small screens */
+    @media (max-width: 360px) {
+      .left, .right {
+        flex-direction: column;
+      }
+      
+      .stat {
+        width: 100%;
+      }
+      
+      .bet {
+        width: 100%;
+      }
+      
+      .bet input {
+        flex: 1;
+      }
+    }
 
     @media (max-width: 520px){
       .stat{ min-width:unset }
@@ -165,7 +256,7 @@
       </div>
 
       <div class="footer">
-        This is a front‑end demo for entertainment and testing only. It does <b>not</b> accept deposits, connect wallets, or pay out real rewards. “Solana” and related marks belong to their respective owners.
+        This is a front‑end demo for entertainment and testing only. It does <b>not</b> accept deposits, connect wallets, or pay out real rewards. "Solana" and related marks belong to their respective owners.
       </div>
     </div>
   </div>
@@ -183,7 +274,7 @@
         <label class="stat" style="gap:12px; min-width:140px"><small>Nonce</small><span id="nonce" class="mono"></span></label>
         <button id="newServer" class="btn">New Server Seed</button>
       </div>
-      <p class="sub">Server seed is kept secret until you reveal it by clicking “New Server Seed”—then the previous seed is shown so you can verify past spins. This demo approximates common provably‑fair flows; do not use for real money wagering.</p>
+      <p class="sub">Server seed is kept secret until you reveal it by clicking "New Server Seed"—then the previous seed is shown so you can verify past spins. This demo approximates common provably‑fair flows; do not use for real money wagering.</p>
       <div class="stat" style="margin-top:10px"><small>Previous Server Seed (revealed)</small><span id="prevSeed" class="mono">—</span></div>
     </div>
   </dialog>
@@ -286,40 +377,88 @@
     const btnDown = $('#betDown')
     const btnUp = $('#betUp')
 
-    // --- Audio: guard against autoplay restrictions ------------------------
+    // --- Audio: Mobile-safe implementation ------------------------
     let ctx = null
+    let audioEnabled = false
+
     function ensureAudio(){
       if (ctx) return true
       try{
         const AC = window.AudioContext || window.webkitAudioContext
         if (!AC) return false
         ctx = new AC()
+        
+        // Mobile browsers require user interaction to enable audio
+        // We'll enable audio on first user interaction
+        if (ctx.state === 'suspended') {
+          const enableAudio = () => {
+            ctx.resume().then(() => {
+              audioEnabled = true
+              document.removeEventListener('click', enableAudio)
+              document.removeEventListener('touchstart', enableAudio)
+            })
+          }
+          document.addEventListener('click', enableAudio, { once: true })
+          document.addEventListener('touchstart', enableAudio, { once: true })
+        } else {
+          audioEnabled = true
+        }
+        
         return true
       }catch(e){ warn('AudioContext init failed', e); return false }
     }
+
     function beep(freq=880, dur=0.06, type='square', vol=0.03){
-      if (!ensureAudio()) return
-      const o = ctx.createOscillator(); const g = ctx.createGain()
-      o.type = type; o.frequency.value = freq
-      g.gain.value = vol
-      o.connect(g).connect(ctx.destination)
-      o.start(); o.stop(ctx.currentTime + dur)
+      if (!ensureAudio() || !audioEnabled) return
+      // Only play audio if context is running
+      if (ctx.state !== 'running') return
+      
+      try {
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
+        o.type = type
+        o.frequency.value = freq
+        g.gain.setValueAtTime(vol, ctx.currentTime)
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur)
+        o.connect(g).connect(ctx.destination)
+        o.start()
+        o.stop(ctx.currentTime + dur)
+      } catch(e) {
+        warn('Audio play failed', e)
+      }
     }
+
     function winJingle(){ [660,880,1320].forEach((f,i)=> setTimeout(()=>beep(f,.08,'sine',.05), i*80)) }
 
     // --- UI Helpers ---------------------------------------------------------
     const fmt = n => Number(n).toFixed(2) + ' SOL'
-    function save(){ try{
-      localStorage.setItem('balance', String(state.balance))
-      localStorage.setItem('svSeed', state.serverSeed)
-      localStorage.setItem('clientSeed', state.clientSeed)
-      localStorage.setItem('nonce', String(state.nonce))
-      localStorage.setItem('prevSeed', state.prevRevealed)
-    }catch(e){ warn('localStorage save failed', e) } }
-    function load(){ try{
-      const b = +localStorage.getItem('balance'); if (!Number.isNaN(b) && b > 0) state.balance = b
-      clientSeed.value = state.clientSeed
-    }catch(e){ warn('localStorage load failed', e) } }
+    
+    function save(){ 
+      try{
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('balance', String(state.balance))
+          localStorage.setItem('svSeed', state.serverSeed)
+          localStorage.setItem('clientSeed', state.clientSeed)
+          localStorage.setItem('nonce', String(state.nonce))
+          localStorage.setItem('prevSeed', state.prevRevealed)
+        }
+      }catch(e){ warn('localStorage save failed', e) } 
+    }
+    
+    function load(){ 
+      try{
+        if (typeof localStorage !== 'undefined') {
+          const b = +localStorage.getItem('balance'); 
+          if (!Number.isNaN(b) && b > 0) state.balance = b
+          const savedClientSeed = localStorage.getItem('clientSeed')
+          if (savedClientSeed) {
+            state.clientSeed = savedClientSeed
+            if (clientSeed) clientSeed.value = savedClientSeed
+          }
+        }
+      }catch(e){ warn('localStorage load failed', e) } 
+    }
+    
     function updateHUD(){ balEl.textContent = fmt(state.balance); linesEl.textContent = state.lines }
 
     function buildReels(){
@@ -375,6 +514,12 @@
       ;[btnSpin, btnAuto, btnFair, btnFaucet, btnDown, btnUp, betEl].forEach(el => { if (el) el.disabled = disabled })
     }
 
+    // Mobile-friendly event listener helper
+    function addMobileListener(element, event, handler) {
+      element.addEventListener('click', handler)
+      element.addEventListener('touchend', handler)
+    }
+
     async function spin(auto=false){
       if (state.spinning) return
       let bet = parseFloat(betEl.value)
@@ -415,4 +560,74 @@
 
       await new Promise(res => setTimeout(res, 1100))
 
-      const lines = getL
+      const lines = getLines(grid)
+      let win = 0
+      const betPerLine = bet
+      for (const line of lines) win += payoutForLine(line, betPerLine)
+
+      if (win > 0){ state.balance += win; msg(`WIN +${fmt(win)}  ·  New balance ${fmt(state.balance)}.`, 'win'); winJingle() }
+      else { msg(`No win. Balance ${fmt(state.balance)}.`, 'lose'); beep(260,.08,'sawtooth',.035) }
+
+      state.nonce += 1; save(); winEl.classList.remove('spin'); state.spinning = false; disableControls(false)
+
+      if (auto && auto.count>0){ auto.count--; if (state.balance >= betPerLine*state.lines){ setTimeout(()=>spin(auto), 250) } }
+    }
+
+    function msg(text, kind){ msgEl.textContent = text; msgEl.className = 'message' + (kind ? ' ' + kind : '') }
+
+    // --- Events -------------------------------------------------------------
+    addMobileListener(btnSpin, 'click', () => spin())
+    addMobileListener(btnAuto, 'click', () => { const auto = { count: 25 }; spin(auto) })
+    addMobileListener(btnFair, 'click', showFairness)
+    addMobileListener(btnFaucet, 'click', () => { 
+      state.balance += 50; 
+      updateHUD(); 
+      save(); 
+      msg('Faucet +50 SOL (demo).', 'win'); 
+      beep(900,.08,'triangle',.05) 
+    })
+    addMobileListener(btnDown, 'click', () => { 
+      let v = Math.max(state.minBet, parseFloat(betEl.value)||state.minBet); 
+      v = Math.max(state.minBet, +(v - 0.05).toFixed(2)); 
+      betEl.value = v.toFixed(2) 
+    })
+    addMobileListener(btnUp, 'click', () => { 
+      let v = Math.max(state.minBet, parseFloat(betEl.value)||state.minBet); 
+      v = +(v + 0.05).toFixed(2); 
+      betEl.value = v.toFixed(2) 
+    })
+
+    if (dlg && dlgClose) {
+      addMobileListener(dlgClose, 'click', () => dlg.close && dlg.close())
+    }
+    
+    if (newServer) {
+      addMobileListener(newServer, 'click', async ()=>{
+        state.prevRevealed = state.serverSeed
+        state.serverSeed = (hasCrypto ? crypto.getRandomValues(new Uint32Array(1))[0].toString(36) : String(Math.random()).slice(2))
+        state.nonce = 0; save(); await showFairness()
+      })
+    }
+    
+    if (clientSeed) {
+      clientSeed.addEventListener('change', ()=>{ 
+        state.clientSeed = clientSeed.value || 'player'; 
+        save() 
+      })
+    }
+
+    // --- Init ---------------------------------------------------------------
+    ;(async function init(){
+      try{
+        load(); buildReels(); updateHUD()
+        const hash = await sha256(state.serverSeed)
+        if (svHash) svHash.textContent = hash.slice(0,24)+'…'
+        if (nonceEl) nonceEl.textContent = String(state.nonce)
+        if (prevSeed) prevSeed.textContent = state.prevRevealed || '—'
+        msg('Welcome! Set your bet, then SPIN. Faucet gives you +50 demo SOL.')
+      }catch(e){ warn('Init failed', e); msg('Init error — try refreshing. If problem persists, your browser may be blocking crypto primitives.', 'lose') }
+    })()
+  })()
+  </script>
+</body>
+</html>

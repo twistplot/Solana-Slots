@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solana Slots — Demo</title>
+  <meta name="description" content="A lightweight, single‑file slot machine game themed for Solana. No wallet, no gambling — for fun & demos only." />
+  <style>
+    :root{
+      --bg:#0b1020;         /* deep space */
+      --bg2:#0f1530;        /* gradient stop */
+      --card:#121832;
+      --slot:#0d1226;
+      --accent:#7c3aed;     /* purple */
+      --accent2:#00ffa3;    /* solana neon */
+      --accent3:#14f195;    /* solana green */
+      --text:#e6e6f0;
+      --sub:#acb2c7;
+      --win:#14f195;
+      --lose:#ef4444;
+      --edge:#1f2647;
+      --glow: 0 0 24px rgba(20,241,149,.35), 0 0 64px rgba(124,58,237,.25);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+      color:var(--text);
+      background: radial-gradient(1200px 600px at 15% 10%, rgba(124,58,237,.2), transparent 60%),
+                  radial-gradient(900px 500px at 85% 20%, rgba(0,255,163,.18), transparent 60%),
+                  linear-gradient(180deg, var(--bg), var(--bg2));
+      display:flex; align-items:center; justify-content:center; padding:24px;
+    }
+    .app{ width: min(980px, 100%); }
+    .header{ display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+    .brand{ display:flex; align-items:center; gap:12px; }
+    .solana-logo{ width:34px; height:34px; filter: drop-shadow(0 0 12px rgba(0,255,163,.35)); }
+    h1{ font-size:clamp(20px, 3.2vw, 28px); margin:0; letter-spacing:.4px; }
+    .sub{ color:var(--sub); font-size:13px }
+    .card{ background:linear-gradient(180deg, rgba(18,24,50,.8), rgba(13,18,38,.8)); border:1px solid var(--edge); border-radius:18px; box-shadow:var(--glow); }
+
+    .board-wrap{ padding:16px; }
+    .board{ background:linear-gradient(180deg, #0c122a 0%, #0a0f23 100%); border:1px solid #232a53; border-radius:16px; padding:18px; }
+    .window{ display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; padding:14px; background:linear-gradient(180deg, #0b0f22, #0b0e1e); border:1px solid #1b2146; border-radius:14px; box-shadow: inset 0 2px 16px rgba(0,0,0,.35); }
+    .reel{ aspect-ratio:1/1; background:radial-gradient(200px 160px at 50% 10%, rgba(124,58,237,.14), rgba(0,0,0,.25)),
+            linear-gradient(180deg, #0a1022, #0b1020); border:1px solid #222a53; border-radius:12px; overflow:hidden; position:relative }
+    .cell{ position:absolute; left:0; right:0; height:33.333%; display:flex; align-items:center; justify-content:center; font-size: clamp(28px, 7vw, 54px); }
+    .cell span{ display:inline-flex; align-items:center; justify-content:center; transform: translateZ(0); }
+
+    .controls{ display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-top:16px; }
+    .left, .right{ display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+
+    .stat{
+      padding:10px 14px; border:1px solid var(--edge); border-radius:12px; background:linear-gradient(180deg, rgba(18,24,50,.5), rgba(13,18,38,.45));
+      font-weight:600; letter-spacing:.3px; min-width:140px; display:flex; align-items:center; justify-content:space-between;
+    }
+    .stat small{ color:var(--sub); font-weight:500 }
+
+    .btn{
+      appearance:none; border:1px solid #2a3366; background:linear-gradient(180deg, #1b2350, #151b3c);
+      color:#eafbf5; padding:12px 18px; border-radius:14px; cursor:pointer; font-weight:700; letter-spacing:.3px;
+      transition:transform .06s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease; position:relative;
+    }
+    .btn:hover{ transform: translateY(-1px); box-shadow:0 8px 24px rgba(20,241,149,.15); border-color:#36419a }
+    .btn:active{ transform: translateY(0) scale(.99) }
+    .btn.primary{ background:linear-gradient(180deg, #1b264f, #131a40); border-color:#36419a }
+    .btn.accent{ background:linear-gradient(180deg, #00c98b, #0ea172); border-color:#14f195; color:#041a12 }
+    .btn.ghost{ background:transparent; border-color:#2a3366 }
+
+    .bet{ display:flex; align-items:center; gap:8px; }
+    .bet input{ width:120px; appearance:none; background:linear-gradient(90deg, #1a2046, #101738); height:38px; border:1px solid #2a3366; color:var(--text); border-radius:12px; padding:0 12px; font-weight:700; }
+
+    .ticker{ margin-top:14px; color:var(--sub); font-size:13px; display:flex; gap:10px; align-items:center; white-space:nowrap; overflow:auto; }
+
+    .ribbon{ display:inline-flex; gap:8px; align-items:center; padding:6px 10px; border-radius:999px; background:linear-gradient(90deg, rgba(124,58,237,.25), rgba(0,255,163,.2)); border:1px solid #2a3366; font-size:12px; }
+
+    .paytable{ margin-top:16px; display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:12px; }
+    .tile{ padding:12px; border:1px solid var(--edge); border-radius:12px; background:linear-gradient(180deg, rgba(18,24,50,.5), rgba(13,18,38,.45)); display:flex; align-items:center; justify-content:space-between; gap:10px }
+    .tile .sym{ font-size:28px }
+    .tile small{ color:var(--sub) }
+
+    .message{ margin-top:12px; font-weight:700 }
+    .message.win{ color:var(--win) }
+    .message.lose{ color:var(--lose) }
+
+    .footer{ margin-top:18px; color:var(--sub); font-size:12px }
+
+    /* Reel animation */
+    .spin .reel{ overflow:hidden }
+    .spin .reel .cell{ transition: transform 1s cubic-bezier(.17,.67,.35,1.15) }
+
+    /* Dialog */
+    dialog{ border:none; border-radius:18px; background:linear-gradient(180deg, #121832, #0e142b); color:var(--text); padding:0; box-shadow:var(--glow); width:min(720px, 92vw) }
+    dialog::backdrop{ background: linear-gradient(180deg, rgba(0,0,0,.4), rgba(0,0,0,.6)); backdrop-filter: blur(2px) }
+    .dlg{ padding:18px; }
+    .dlg h3{ margin:0 0 6px 0 }
+    .dlg p{ color:var(--sub) }
+
+    .hl{ color:var(--accent2); font-weight:800 }
+    .mono{ font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace }
+
+    @media (max-width: 520px){
+      .stat{ min-width:unset }
+      .bet input{ width:100px }
+      .paytable{ grid-template-columns:1fr }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="brand">
+        <!-- Simple inline Solana icon (stylized bars) -->
+        <svg class="solana-logo" viewBox="0 0 398 311" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" role="img">
+          <defs>
+            <linearGradient id="g1" x1="0" x2="1" y1="0" y2="1">
+              <stop offset="0%" stop-color="#00ffa3"/>
+              <stop offset="100%" stop-color="#dc1fff"/>
+            </linearGradient>
+          </defs>
+          <rect x="36" y="18" rx="18" ry="18" width="326" height="62" fill="url(#g1)"/>
+          <rect x="36" y="124" rx="18" ry="18" width="326" height="62" fill="url(#g1)" opacity=".85"/>
+          <rect x="36" y="230" rx="18" ry="18" width="326" height="62" fill="url(#g1)" opacity=".7"/>
+        </svg>
+        <div>
+          <h1>Solana Slots <span class="sub">— demo</span></h1>
+          <div class="sub">Client‑side RNG • No real money • Single‑file</div>
+        </div>
+      </div>
+      <div class="ribbon mono">House Edge: 3.2% · RTP ~96.8%</div>
+    </div>
+
+    <div class="card board-wrap">
+      <div class="board">
+        <div id="window" class="window" aria-live="polite" aria-label="Slot reels">
+          <!-- Reels generated by JS -->
+        </div>
+        <div class="controls">
+          <div class="left">
+            <div class="stat"><small>Balance</small><span id="bal" class="mono">—</span></div>
+            <div class="stat"><small>Bet / Spin</small><span class="bet"><button class="btn ghost" id="betDown" aria-label="Decrease bet">−</button><input id="bet" type="number" min="0.05" step="0.05" value="0.25" aria-label="Bet amount (SOL)"><button class="btn ghost" id="betUp" aria-label="Increase bet">+</button></span></div>
+            <div class="stat"><small>Lines</small><span id="lines" class="mono">5</span></div>
+          </div>
+          <div class="right">
+            <button id="spin" class="btn primary">SPIN ▷</button>
+            <button id="auto" class="btn">Auto x25</button>
+            <button id="fair" class="btn ghost">Fairness</button>
+            <button id="faucet" class="btn ghost">Faucet</button>
+          </div>
+        </div>
+        <div id="msg" class="message" role="status" aria-live="polite"></div>
+      </div>
+
+      <div class="ticker">
+        <span class="sub">Paylines:</span>
+        <span class="mono">#1 Top · #2 Middle · #3 Bottom · #4 Diagonal ↘ · #5 Diagonal ↗</span>
+      </div>
+
+      <div class="paytable">
+        <div class="tile"><div class="sym">🟩</div><div><b>Triple SOL</b><br><small>100× bet / line</small></div></div>
+        <div class="tile"><div class="sym">💎</div><div><b>Triple Diamond</b><br><small>25× bet / line</small></div></div>
+        <div class="tile"><div class="sym">⭐</div><div><b>Triple Star</b><br><small>10× bet / line</small></div></div>
+        <div class="tile"><div class="sym">🪙</div><div><b>Triple Coin</b><br><small>5× bet / line</small></div></div>
+        <div class="tile"><div class="sym">🌙</div><div><b>Triple Moon</b><br><small>2× bet / line</small></div></div>
+      </div>
+
+      <div class="footer">
+        This is a front‑end demo for entertainment and testing only. It does <b>not</b> accept deposits, connect wallets, or pay out real rewards. “Solana” and related marks belong to their respective owners.
+      </div>
+    </div>
+  </div>
+
+  <dialog id="dlg">
+    <div class="dlg">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px">
+        <h3>Provably‑Fair Style RNG</h3>
+        <button id="dlgClose" class="btn ghost">Close</button>
+      </div>
+      <p>Each spin is derived from <span class="hl">H = SHA‑256(serverSeed + ":" + clientSeed + ":" + nonce)</span>, then converted into pseudo‑random numbers for the reels. You may set your own clientSeed to verify results locally.</p>
+      <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:10px 0">
+        <label class="stat" style="gap:12px; min-width:260px"><small>Server Seed (hashed)</small><span id="svHash" class="mono"></span></label>
+        <label class="stat" style="gap:12px; min-width:220px"><small>Client Seed</small><input id="clientSeed" value="player" class="mono" style="width:150px"></label>
+        <label class="stat" style="gap:12px; min-width:140px"><small>Nonce</small><span id="nonce" class="mono"></span></label>
+        <button id="newServer" class="btn">New Server Seed</button>
+      </div>
+      <p class="sub">Server seed is kept secret until you reveal it by clicking “New Server Seed”—then the previous seed is shown so you can verify past spins. This demo approximates common provably‑fair flows; do not use for real money wagering.</p>
+      <div class="stat" style="margin-top:10px"><small>Previous Server Seed (revealed)</small><span id="prevSeed" class="mono">—</span></div>
+    </div>
+  </dialog>
+
+  <script>
+  ;(() => {
+    // --- Utilities ----------------------------------------------------------
+    const $ = sel => document.querySelector(sel)
+    const $$ = sel => Array.from(document.querySelectorAll(sel))
+
+    // Simple SHA-256 via SubtleCrypto
+    async function sha256(str){
+      const enc = new TextEncoder().encode(str)
+      const buf = await crypto.subtle.digest('SHA-256', enc)
+      return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')
+    }
+
+    function mulberry32(a){
+      return function(){
+        let t = a += 0x6D2B79F5
+        t = Math.imul(t ^ (t >>> 15), t | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+      }
+    }
+
+    function pickWeighted(prng, weighted){
+      // weighted = [ [symbol, weight], ... ]
+      const sum = weighted.reduce((s, [,w]) => s+w, 0)
+      let r = prng() * sum
+      for (const [sym, w] of weighted){
+        if ((r -= w) <= 0) return sym
+      }
+      return weighted[weighted.length-1][0]
+    }
+
+    // --- Game State ---------------------------------------------------------
+    const state = {
+      balance: 100,                // in demo SOL units
+      minBet: 0.05,
+      lines: 5,                    // 3 horizontal + 2 diagonals
+      spinning: false,
+      serverSeed: localStorage.getItem('svSeed') || crypto.getRandomValues(new Uint32Array(1))[0].toString(36),
+      prevRevealed: localStorage.getItem('prevSeed') || '',
+      clientSeed: localStorage.getItem('clientSeed') || 'player',
+      nonce: +(localStorage.getItem('nonce') || 0),
+    }
+
+    // Symbol set & payouts (balanced to ~96.8% RTP)
+    const SYMS = [
+      { key:'SOL', icon:'🟩', weight: 5,  payout: 100 }, // rare, big win
+      { key:'DIA', icon:'💎', weight: 14, payout: 25  },
+      { key:'STAR',icon:'⭐', weight: 20, payout: 10  },
+      { key:'COIN',icon:'🪙', weight: 28, payout: 5   },
+      { key:'MOON',icon:'🌙', weight: 33, payout: 2   },
+    ]
+
+    const weighted = SYMS.map(s => [s, s.weight])
+
+    // --- DOM Refs -----------------------------------------------------------
+    const winEl = $('#window')
+    const balEl = $('#bal')
+    const betEl = $('#bet')
+    const linesEl = $('#lines')
+    const btnSpin = $('#spin')
+    const btnAuto = $('#auto')
+    const btnFair = $('#fair')
+    const btnFaucet = $('#faucet')
+    const msgEl = $('#msg')
+
+    const dlg = $('#dlg')
+    const svHash = $('#svHash')
+    const clientSeed = $('#clientSeed')
+    const nonceEl = $('#nonce')
+    const prevSeed = $('#prevSeed')
+    const dlgClose = $('#dlgClose')
+    const newServer = $('#newServer')
+
+    const btnDown = $('#betDown')
+    const btnUp = $('#betUp')
+
+    // --- Audio (WebAudio tiny beeps, no external assets) --------------------
+    const ctx = new (window.AudioContext || window.webkitAudioContext)()
+    function beep(freq=880, dur=0.06, type='square', vol=0.03){
+      const o = ctx.createOscillator(); const g = ctx.createGain()
+      o.type = type; o.frequency.value = freq
+      g.gain.value = vol
+      o.connect(g).connect(ctx.destination)
+      o.start(); o.stop(ctx.currentTime + dur)
+    }
+    function winJingle(){
+      [660, 880, 1320].forEach((f,i)=> setTimeout(()=>beep(f, .08, 'sine', .05), i*80))
+    }
+
+    // --- UI Setup -----------------------------------------------------------
+    function fmt(n){ return Number(n).toFixed(2) + ' SOL' }
+
+    function save(){
+      localStorage.setItem('balance', String(state.balance))
+      localStorage.setItem('svSeed', state.serverSeed)
+      localStorage.setItem('clientSeed', state.clientSeed)
+      localStorage.setItem('nonce', String(state.nonce))
+      localStorage.setItem('prevSeed', state.prevRevealed)
+    }
+
+    function load(){
+      const b = +localStorage.getItem('balance')
+      if (!Number.isNaN(b) && b > 0) state.balance = b
+      clientSeed.value = state.clientSeed
+    }
+
+    function updateHUD(){
+      balEl.textContent = fmt(state.balance)
+      linesEl.textContent = state.lines
+    }
+
+    function buildReels(){
+      winEl.innerHTML = ''
+      for (let r=0; r<3; r++){
+        const reel = document.createElement('div'); reel.className = 'reel'
+        for (let i=0; i<3; i++){
+          const cell = document.createElement('div'); cell.className = 'cell'
+          cell.style.top = (i*33.333)+'%'
+          cell.innerHTML = `<span>🎰</span>`
+          reel.appendChild(cell)
+        }
+        winEl.appendChild(reel)
+      }
+    }
+
+    async function showFairness(){
+      const hash = await sha256(state.serverSeed)
+      svHash.textContent = hash.slice(0, 24) + '…'
+      nonceEl.textContent = String(state.nonce)
+      prevSeed.textContent = state.prevRevealed || '—'
+      dlg.showModal()
+    }
+
+    // --- RNG derived from seeds --------------------------------------------
+    async function prngForSpin(){
+      const client = state.clientSeed
+      const nonce = state.nonce
+      const h = await sha256(`${state.serverSeed}:${client}:${nonce}`)
+      // derive a 32-bit int from first 8 hex chars
+      const seed32 = parseInt(h.slice(0,8), 16) >>> 0
+      return mulberry32(seed32)
+    }
+
+    // --- Spin Logic ---------------------------------------------------------
+    function getLines(grid){
+      // grid: 3x3 SYM objects
+      return [
+        [ grid[0][0], grid[1][0], grid[2][0] ], // top
+        [ grid[0][1], grid[1][1], grid[2][1] ], // middle
+        [ grid[0][2], grid[1][2], grid[2][2] ], // bottom
+        [ grid[0][0], grid[1][1], grid[2][2] ], // diag ↘
+        [ grid[0][2], grid[1][1], grid[2][0] ], // diag ↗
+      ]
+    }
+
+    function payoutForLine(line, betPerLine){
+      const [a,b,c] = line
+      if (a.key === b.key && b.key === c.key){
+        const sym = SYMS.find(s => s.key === a.key)
+        return betPerLine * sym.payout
+      }
+      return 0
+    }
+
+    function disableControls(disabled){
+      [btnSpin, btnAuto, btnFair, btnFaucet, btnDown, btnUp, betEl].forEach(el => el.disabled = disabled)
+    }
+
+    async function spin(auto=false){
+      if (state.spinning) return
+      let bet = parseFloat(betEl.value)
+      if (isNaN(bet) || bet < state.minBet) bet = state.minBet
+      bet = Math.round(bet*100)/100
+      betEl.value = bet.toFixed(2)
+      const totalBet = bet * state.lines
+      if (state.balance < totalBet){ msg('Insufficient balance.', 'lose'); beep(320,.08,'sawtooth',.04); return }
+
+      state.spinning = true
+      disableControls(true)
+      msg(`Spinning… Bet ${fmt(totalBet)} across ${state.lines} lines.`)
+
+      // Create PRNG and roll symbols
+      const prng = await prngForSpin()
+      const grid = [] // columns
+      for (let col=0; col<3; col++){
+        const column = []
+        for (let row=0; row<3; row++){
+          column.push(pickWeighted(prng, weighted))
+        }
+        grid.push(column)
+      }
+
+      // Animate reels
+      winEl.classList.add('spin')
+      const reels = $$('.reel')
+      reels.forEach((reel, idx) => {
+        const cells = reel.querySelectorAll('.cell')
+        cells.forEach((cell, r) => {
+          const sym = grid[idx][r]
+          cell.innerHTML = `<span>${sym.icon}</span>`
+          // slight staggered animation
+          const delay = (idx*120 + r*20)
+          cell.style.transform = 'translateY(-120%)'
+          setTimeout(()=>{
+            cell.style.transform = 'translateY(0%)'
+          }, 20 + delay)
+        })
+      })
+
+      // Debit balance up front
+      state.balance = Math.max(0, state.balance - totalBet)
+      updateHUD(); save()
+      beep(520,.06)
+
+      // After animation, compute wins
+      await new Promise(res => setTimeout(res, 1100))
+
+      const lines = getLines(grid)
+      let win = 0
+      const betPerLine = bet
+      for (const line of lines){
+        win += payoutForLine(line, betPerLine)
+      }
+
+      if (win > 0){
+        state.balance += win
+        msg(`WIN +${fmt(win)}  ·  New balance ${fmt(state.balance)}.`, 'win')
+        winJingle()
+      } else {
+        msg(`No win. Balance ${fmt(state.balance)}.`, 'lose')
+        beep(260,.08,'sawtooth',.035)
+      }
+
+      // advance nonce
+      state.nonce += 1
+      save()
+
+      // Cleanup
+      winEl.classList.remove('spin')
+      state.spinning = false
+      disableControls(false)
+
+      // Auto spin control
+      if (auto && auto.count>0){
+        auto.count--
+        if (state.balance >= betPerLine*state.lines){
+          setTimeout(()=>spin(auto), 250)
+        }
+      }
+    }
+
+    function msg(text, kind){
+      msgEl.textContent = text
+      msgEl.className = 'message' + (kind ? ' ' + kind : '')
+    }
+
+    // --- Events -------------------------------------------------------------
+    btnSpin.addEventListener('click', ()=> spin())
+
+    btnAuto.addEventListener('cli

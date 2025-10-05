@@ -190,15 +190,41 @@
 
   <script>
   ;(() => {
-    // --- Utilities ----------------------------------------------------------
+    // --- Utilities & Robust Fallbacks --------------------------------------
     const $ = sel => document.querySelector(sel)
     const $$ = sel => Array.from(document.querySelectorAll(sel))
 
-    // Simple SHA-256 via SubtleCrypto
+    // Feature flags
+    const hasCrypto = typeof window.crypto !== 'undefined'
+    const hasSubtle = hasCrypto && crypto.subtle && typeof crypto.subtle.digest === 'function'
+    const hasDialog = typeof HTMLDialogElement !== 'undefined'
+
+    // Safe console helper
+    const log = (...a)=> { try { console.log('[SolanaSlots]', ...a) } catch{} }
+    const warn = (...a)=> { try { console.warn('[SolanaSlots]', ...a) } catch{} }
+
+    // SHA-256 with fallback (non-crypto) if SubtleCrypto unavailable
     async function sha256(str){
-      const enc = new TextEncoder().encode(str)
-      const buf = await crypto.subtle.digest('SHA-256', enc)
-      return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')
+      if (hasSubtle){
+        const enc = new TextEncoder().encode(str)
+        const buf = await crypto.subtle.digest('SHA-256', enc)
+        return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')
+      }
+      // Fallback: murmur-ish 32-bit x4 (NOT cryptographically secure)
+      warn('SubtleCrypto not available — using non-cryptographic fallback hash.')
+      function h32(s, seed){
+        let h = seed>>>0
+        for (let i=0;i<s.length;i++){
+          h = Math.imul(h ^ s.charCodeAt(i), 0x45d9f3b)
+          h = (h ^ (h>>>16))>>>0
+        }
+        return h>>>0
+      }
+      const a = h32(str, 0xdeadbeef)
+      const b = h32(str, 0x41c6ce57)
+      const c = h32(str, 0x9e3779b9)
+      const d = h32(str, 0x85ebca6b)
+      return [a,b,c,d].map(x=>x.toString(16).padStart(8,'0')).join('')
     }
 
     function mulberry32(a){
@@ -211,39 +237,34 @@
     }
 
     function pickWeighted(prng, weighted){
-      // weighted = [ [symbol, weight], ... ]
       const sum = weighted.reduce((s, [,w]) => s+w, 0)
       let r = prng() * sum
-      for (const [sym, w] of weighted){
-        if ((r -= w) <= 0) return sym
-      }
+      for (const [sym, w] of weighted){ if ((r -= w) <= 0) return sym }
       return weighted[weighted.length-1][0]
     }
 
     // --- Game State ---------------------------------------------------------
     const state = {
-      balance: 100,                // in demo SOL units
+      balance: 100,
       minBet: 0.05,
-      lines: 5,                    // 3 horizontal + 2 diagonals
+      lines: 5,
       spinning: false,
-      serverSeed: localStorage.getItem('svSeed') || crypto.getRandomValues(new Uint32Array(1))[0].toString(36),
+      serverSeed: (localStorage.getItem('svSeed') || (hasCrypto ? crypto.getRandomValues(new Uint32Array(1))[0].toString(36) : String(Math.random()).slice(2))),
       prevRevealed: localStorage.getItem('prevSeed') || '',
       clientSeed: localStorage.getItem('clientSeed') || 'player',
       nonce: +(localStorage.getItem('nonce') || 0),
     }
 
-    // Symbol set & payouts (balanced to ~96.8% RTP)
     const SYMS = [
-      { key:'SOL', icon:'🟩', weight: 5,  payout: 100 }, // rare, big win
+      { key:'SOL', icon:'🟩', weight: 5,  payout: 100 },
       { key:'DIA', icon:'💎', weight: 14, payout: 25  },
       { key:'STAR',icon:'⭐', weight: 20, payout: 10  },
       { key:'COIN',icon:'🪙', weight: 28, payout: 5   },
       { key:'MOON',icon:'🌙', weight: 33, payout: 2   },
     ]
-
     const weighted = SYMS.map(s => [s, s.weight])
 
-    // --- DOM Refs -----------------------------------------------------------
+    // --- DOM ---------------------------------------------------------------
     const winEl = $('#window')
     const balEl = $('#bal')
     const betEl = $('#bet')
@@ -265,40 +286,41 @@
     const btnDown = $('#betDown')
     const btnUp = $('#betUp')
 
-    // --- Audio (WebAudio tiny beeps, no external assets) --------------------
-    const ctx = new (window.AudioContext || window.webkitAudioContext)()
+    // --- Audio: guard against autoplay restrictions ------------------------
+    let ctx = null
+    function ensureAudio(){
+      if (ctx) return true
+      try{
+        const AC = window.AudioContext || window.webkitAudioContext
+        if (!AC) return false
+        ctx = new AC()
+        return true
+      }catch(e){ warn('AudioContext init failed', e); return false }
+    }
     function beep(freq=880, dur=0.06, type='square', vol=0.03){
+      if (!ensureAudio()) return
       const o = ctx.createOscillator(); const g = ctx.createGain()
       o.type = type; o.frequency.value = freq
       g.gain.value = vol
       o.connect(g).connect(ctx.destination)
       o.start(); o.stop(ctx.currentTime + dur)
     }
-    function winJingle(){
-      [660, 880, 1320].forEach((f,i)=> setTimeout(()=>beep(f, .08, 'sine', .05), i*80))
-    }
+    function winJingle(){ [660,880,1320].forEach((f,i)=> setTimeout(()=>beep(f,.08,'sine',.05), i*80)) }
 
-    // --- UI Setup -----------------------------------------------------------
-    function fmt(n){ return Number(n).toFixed(2) + ' SOL' }
-
-    function save(){
+    // --- UI Helpers ---------------------------------------------------------
+    const fmt = n => Number(n).toFixed(2) + ' SOL'
+    function save(){ try{
       localStorage.setItem('balance', String(state.balance))
       localStorage.setItem('svSeed', state.serverSeed)
       localStorage.setItem('clientSeed', state.clientSeed)
       localStorage.setItem('nonce', String(state.nonce))
       localStorage.setItem('prevSeed', state.prevRevealed)
-    }
-
-    function load(){
-      const b = +localStorage.getItem('balance')
-      if (!Number.isNaN(b) && b > 0) state.balance = b
+    }catch(e){ warn('localStorage save failed', e) } }
+    function load(){ try{
+      const b = +localStorage.getItem('balance'); if (!Number.isNaN(b) && b > 0) state.balance = b
       clientSeed.value = state.clientSeed
-    }
-
-    function updateHUD(){
-      balEl.textContent = fmt(state.balance)
-      linesEl.textContent = state.lines
-    }
+    }catch(e){ warn('localStorage load failed', e) } }
+    function updateHUD(){ balEl.textContent = fmt(state.balance); linesEl.textContent = state.lines }
 
     function buildReels(){
       winEl.innerHTML = ''
@@ -306,8 +328,7 @@
         const reel = document.createElement('div'); reel.className = 'reel'
         for (let i=0; i<3; i++){
           const cell = document.createElement('div'); cell.className = 'cell'
-          cell.style.top = (i*33.333)+'%'
-          cell.innerHTML = `<span>🎰</span>`
+          cell.style.top = (i*33.333)+'%'; cell.innerHTML = `<span>🎰</span>`
           reel.appendChild(cell)
         }
         winEl.appendChild(reel)
@@ -315,6 +336,7 @@
     }
 
     async function showFairness(){
+      if (!hasDialog){ warn('<dialog> not supported, skipping fairness dialog.'); msg('Fairness dialog not supported on this browser.', 'lose'); return }
       const hash = await sha256(state.serverSeed)
       svHash.textContent = hash.slice(0, 24) + '…'
       nonceEl.textContent = String(state.nonce)
@@ -322,25 +344,21 @@
       dlg.showModal()
     }
 
-    // --- RNG derived from seeds --------------------------------------------
     async function prngForSpin(){
       const client = state.clientSeed
       const nonce = state.nonce
       const h = await sha256(`${state.serverSeed}:${client}:${nonce}`)
-      // derive a 32-bit int from first 8 hex chars
       const seed32 = parseInt(h.slice(0,8), 16) >>> 0
       return mulberry32(seed32)
     }
 
-    // --- Spin Logic ---------------------------------------------------------
     function getLines(grid){
-      // grid: 3x3 SYM objects
       return [
-        [ grid[0][0], grid[1][0], grid[2][0] ], // top
-        [ grid[0][1], grid[1][1], grid[2][1] ], // middle
-        [ grid[0][2], grid[1][2], grid[2][2] ], // bottom
-        [ grid[0][0], grid[1][1], grid[2][2] ], // diag ↘
-        [ grid[0][2], grid[1][1], grid[2][0] ], // diag ↗
+        [ grid[0][0], grid[1][0], grid[2][0] ],
+        [ grid[0][1], grid[1][1], grid[2][1] ],
+        [ grid[0][2], grid[1][2], grid[2][2] ],
+        [ grid[0][0], grid[1][1], grid[2][2] ],
+        [ grid[0][2], grid[1][1], grid[2][0] ],
       ]
     }
 
@@ -354,34 +372,31 @@
     }
 
     function disableControls(disabled){
-      [btnSpin, btnAuto, btnFair, btnFaucet, btnDown, btnUp, betEl].forEach(el => el.disabled = disabled)
+      ;[btnSpin, btnAuto, btnFair, btnFaucet, btnDown, btnUp, betEl].forEach(el => { if (el) el.disabled = disabled })
     }
 
     async function spin(auto=false){
       if (state.spinning) return
       let bet = parseFloat(betEl.value)
       if (isNaN(bet) || bet < state.minBet) bet = state.minBet
-      bet = Math.round(bet*100)/100
-      betEl.value = bet.toFixed(2)
+      bet = Math.round(bet*100)/100; betEl.value = bet.toFixed(2)
       const totalBet = bet * state.lines
       if (state.balance < totalBet){ msg('Insufficient balance.', 'lose'); beep(320,.08,'sawtooth',.04); return }
 
-      state.spinning = true
-      disableControls(true)
+      state.spinning = true; disableControls(true)
       msg(`Spinning… Bet ${fmt(totalBet)} across ${state.lines} lines.`)
 
-      // Create PRNG and roll symbols
-      const prng = await prngForSpin()
-      const grid = [] // columns
+      // PRNG & grid
+      let prng
+      try { prng = await prngForSpin() } catch(e){ warn('PRNG init failed', e); msg('Your browser blocked crypto RNG. Using fallback.', 'lose'); prng = mulberry32((Math.random()*0xffffffff)|0) }
+      const grid = []
       for (let col=0; col<3; col++){
         const column = []
-        for (let row=0; row<3; row++){
-          column.push(pickWeighted(prng, weighted))
-        }
+        for (let row=0; row<3; row++) column.push(pickWeighted(prng, weighted))
         grid.push(column)
       }
 
-      // Animate reels
+      // Animate
       winEl.classList.add('spin')
       const reels = $$('.reel')
       reels.forEach((reel, idx) => {
@@ -389,63 +404,15 @@
         cells.forEach((cell, r) => {
           const sym = grid[idx][r]
           cell.innerHTML = `<span>${sym.icon}</span>`
-          // slight staggered animation
           const delay = (idx*120 + r*20)
           cell.style.transform = 'translateY(-120%)'
-          setTimeout(()=>{
-            cell.style.transform = 'translateY(0%)'
-          }, 20 + delay)
+          setTimeout(()=>{ cell.style.transform = 'translateY(0%)' }, 20 + delay)
         })
       })
 
-      // Debit balance up front
-      state.balance = Math.max(0, state.balance - totalBet)
-      updateHUD(); save()
-      beep(520,.06)
+      // Debit
+      state.balance = Math.max(0, state.balance - totalBet); updateHUD(); save(); beep(520,.06)
 
-      // After animation, compute wins
       await new Promise(res => setTimeout(res, 1100))
 
-      const lines = getLines(grid)
-      let win = 0
-      const betPerLine = bet
-      for (const line of lines){
-        win += payoutForLine(line, betPerLine)
-      }
-
-      if (win > 0){
-        state.balance += win
-        msg(`WIN +${fmt(win)}  ·  New balance ${fmt(state.balance)}.`, 'win')
-        winJingle()
-      } else {
-        msg(`No win. Balance ${fmt(state.balance)}.`, 'lose')
-        beep(260,.08,'sawtooth',.035)
-      }
-
-      // advance nonce
-      state.nonce += 1
-      save()
-
-      // Cleanup
-      winEl.classList.remove('spin')
-      state.spinning = false
-      disableControls(false)
-
-      // Auto spin control
-      if (auto && auto.count>0){
-        auto.count--
-        if (state.balance >= betPerLine*state.lines){
-          setTimeout(()=>spin(auto), 250)
-        }
-      }
-    }
-
-    function msg(text, kind){
-      msgEl.textContent = text
-      msgEl.className = 'message' + (kind ? ' ' + kind : '')
-    }
-
-    // --- Events -------------------------------------------------------------
-    btnSpin.addEventListener('click', ()=> spin())
-
-    btnAuto.addEventListener('cli
+      const lines = getL
